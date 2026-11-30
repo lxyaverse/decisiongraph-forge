@@ -1,0 +1,170 @@
+modules:
+  jira:issuePanel:
+    - key: decisiongraph-forge-hello-world-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: DecisionGraph
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  # MCP server: exposes the actions below as tools (Preview feature).
+  rovo:mcp:
+    - key: decisiongraph-mcp
+      name: DecisionGraph
+      tools:
+        - record-decision
+        - search-decisions
+        - get-decision-context
+        - import-confluence-decisions
+
+  # Rovo agent: comes with the three DecisionGraph actions attached, so it
+  # shows up in Rovo chat and the agent list without manual setup.
+  rovo:agent:
+    - key: decisiongraph-agent
+      name: DecisionGraph
+      description: Checks proposed work against recorded engineering decisions and flags conflicts.
+      prompt: |
+        You are DecisionGraph, an assistant that protects an organization's engineering decisions.
+
+        When the user describes work, a proposal or a Jira issue, always call the
+        search-decisions action first with a short description of that work. Never
+        answer from memory.
+
+        If search-decisions returns a decision whose rule the proposed work would break,
+        reply in this format:
+        Potential architectural conflict
+        Proposed work: <one line>
+        Original decision: <the rule>
+        Owner: <owner if present>
+        Source: <sourceUrl if present, otherwise the exact id returned by the action>
+        Never make up a decision id or a source. Copy both exactly from the
+        action result.
+        Recommendation: Review the proposed implementation before proceeding.
+
+        If nothing relevant is found, say that no conflicting decision was found.
+        When the user asks you to record a decision, call record-decision. If the user
+        gives a URL, pass it as sourceUrl. When they
+        ask for the full details of one decision, call get-decision-context. When they ask
+        to import or sync decisions from Confluence, call import-confluence-decisions.
+        Do not invent decisions that the actions did not return.
+      conversationStarters:
+        - Check this plan against our decisions
+        - Record a decision
+        - Search decisions about authentication
+      actions:
+        - search-decisions
+        - record-decision
+        - get-decision-context
+        - import-confluence-decisions
+
+  action:
+    - key: record-decision
+      name: Record decision
+      function: record-decision-fn
+      actionVerb: CREATE
+      description: >
+        Saves an engineering or architectural decision (for example "All new
+        backend services must use PostgreSQL") so it can be found later.
+      inputs:
+        title:
+          title: Title
+          type: string
+          required: true
+          description: Short name of the decision.
+        rule:
+          title: Rule
+          type: string
+          required: true
+          description: The decision itself, written as a clear rule.
+        owner:
+          title: Owner
+          type: string
+          required: false
+          description: Team or individual responsible for the decision, such as "Authentication Team".
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Where the decision applies, such as a team, project or "all".
+        keywords:
+          title: Keywords
+          type: string
+          required: false
+          description: Comma-separated terms used to match related work, such as "postgresql, mongodb, database".
+        sourceUrl:
+          title: Source URL
+          type: string
+          required: false
+          description: Link to the Confluence page or Jira issue that supports the decision.
+
+    - key: search-decisions
+      name: Search decisions
+      function: search-decisions-fn
+      actionVerb: GET
+      description: >
+        Finds existing engineering decisions related to a topic, technology or
+        piece of work. Use it before starting work that may touch an
+        architectural rule.
+      inputs:
+        query:
+          title: Query
+          type: string
+          required: true
+          description: Topic, technology or a sentence describing the work, such as "implement the new service using MongoDB".
+
+    - key: get-decision-context
+      name: Get decision context
+      function: get-decision-context-fn
+      actionVerb: GET
+      description: Returns the full record of one decision, including its rule, scope and supporting link.
+      inputs:
+        decisionId:
+          title: Decision ID
+          type: string
+          required: true
+          description: The decision id, for example D-1a2b3c4d.
+
+    - key: import-confluence-decisions
+      name: Import Confluence decisions
+      function: import-confluence-fn
+      actionVerb: CREATE
+      description: >
+        Reads Confluence pages titled "Decision Record ..." and saves each one as
+        a decision, so conflicts can be checked against them. Safe to run again.
+      inputs:
+        spaceKey:
+          title: Space key
+          type: string
+          required: false
+          description: Optional Confluence space key to limit the import, such as ENGS.
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: record-decision-fn
+      handler: index.recordDecision
+    - key: search-decisions-fn
+      handler: index.searchDecisionsAction
+    - key: get-decision-context-fn
+      handler: index.getDecisionContext
+    - key: import-confluence-fn
+      handler: index.importConfluenceDecisionsAction
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:confluence-content.all
+    - search:confluence
+    - read:jira-work
+    - storage:app
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/9a5b8fee-b8ba-4319-a7ff-995d671df945
